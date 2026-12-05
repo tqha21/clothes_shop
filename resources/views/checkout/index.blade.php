@@ -342,8 +342,14 @@
 
                                 <div class="flex flex-col sm:flex-row gap-5 items-center bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm">
                                     <div class="relative group">
-                                        @php $initShipFee = ($subtotal >= 500000) ? 0 : 25000; @endphp
-                                        <img id="vietqr-preview-img" src="https://img.vietqr.io/image/TCB-202108059999-compact2.png?amount={{ $total + $initShipFee }}&addInfo=Thanh toan don hang&accountName=TA QUANG HA" 
+                                        @php
+                                            $initShipFee = ($subtotal >= 500000) ? 0 : 25000;
+                                            $bankCode = config('sepay.bank_code', 'TCB');
+                                            $bankName = config('sepay.bank_name', 'Techcombank (TCB)');
+                                            $bankAcc = config('sepay.account_number', '202108059999');
+                                            $bankOwner = config('sepay.account_name', 'TA QUANG HA');
+                                        @endphp
+                                        <img id="vietqr-preview-img" src="https://img.vietqr.io/image/{{ $bankCode }}-{{ $bankAcc }}-compact2.png?amount={{ $total + $initShipFee }}&addInfo=Thanh toan don hang&accountName={{ urlencode($bankOwner) }}" 
                                              alt="Mã VietQR Techcombank" 
                                              class="w-44 h-44 object-contain rounded-xl border border-slate-200 p-1 bg-white shadow-sm">
                                         <div class="text-center mt-1 text-[11px] text-slate-400">Quét bằng App Ngân Hàng</div>
@@ -352,18 +358,18 @@
                                     <div class="flex-1 space-y-2.5 text-xs text-slate-600 w-full">
                                         <div class="flex items-center justify-between pb-2 border-b border-slate-100">
                                             <span class="text-slate-400">Ngân hàng:</span>
-                                            <strong class="text-slate-900 font-bold">Techcombank (TCB)</strong>
+                                            <strong class="text-slate-900 font-bold">{{ $bankName }}</strong>
                                         </div>
                                         <div class="flex items-center justify-between pb-2 border-b border-slate-100">
                                             <span class="text-slate-400">Số tài khoản:</span>
                                             <div class="flex items-center gap-2">
-                                                <strong class="font-mono text-sm text-red-600 font-bold" id="bank-acc-num">202108059999</strong>
-                                                <button type="button" onclick="copyText('202108059999', 'Số tài khoản')" class="text-indigo-600 hover:text-indigo-800 text-[11px] font-semibold underline">Sao chép</button>
+                                                <strong class="font-mono text-sm text-red-600 font-bold" id="bank-acc-num">{{ $bankAcc }}</strong>
+                                                <button type="button" onclick="copyText('{{ $bankAcc }}', 'Số tài khoản')" class="text-indigo-600 hover:text-indigo-800 text-[11px] font-semibold underline">Sao chép</button>
                                             </div>
                                         </div>
                                         <div class="flex items-center justify-between pb-2 border-b border-slate-100">
                                             <span class="text-slate-400">Chủ tài khoản:</span>
-                                            <strong class="text-slate-900 font-bold uppercase">TẠ QUANG HÀ</strong>
+                                            <strong class="text-slate-900 font-bold uppercase">{{ $bankOwner }}</strong>
                                         </div>
                                         <div class="flex items-center justify-between pb-2 border-b border-slate-100">
                                             <span class="text-slate-400">Số tiền:</span>
@@ -867,7 +873,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         const qrImgEl = document.getElementById('vietqr-preview-img');
         if (qrImgEl) {
-            qrImgEl.src = `https://img.vietqr.io/image/TCB-202108059999-compact2.png?amount=${grandTotal}&addInfo=Thanh toan don hang&accountName=TA QUANG HA`;
+            qrImgEl.src = `https://img.vietqr.io/image/{{ config('sepay.bank_code', 'TCB') }}-{{ config('sepay.account_number', '202108059999') }}-compact2.png?amount=${grandTotal}&addInfo=Thanh toan don hang&accountName={{ urlencode(config('sepay.account_name', 'TA QUANG HA')) }}`;
         }
     }
 </script>

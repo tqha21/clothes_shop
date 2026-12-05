@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\BusinessException;
 use App\Models\Order;
+use App\Services\OrderService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class CustomerOrderController extends Controller
 {
-    public function __construct()
+    public function __construct(protected OrderService $orderService)
     {
         $this->middleware('auth');
     }
@@ -69,6 +71,40 @@ class CustomerOrderController extends Controller
         $order->load(['items.product', 'user']);
 
         return view('orders.invoice', compact('order'));
+    }
+
+    /**
+     * Khách hàng tự hủy đơn hàng (chỉ cho phép khi đơn đang ở trạng thái pending)
+     */
+    public function cancel(Request $request, Order $order)
+    {
+        if ($order->user_id !== Auth::id()) {
+            abort(403, 'Bạn không có quyền hủy đơn hàng này.');
+        }
+
+        if ($order->status !== 'pending') {
+            return back()->with('error', 'Chỉ có thể hủy đơn hàng khi đơn đang ở trạng thái "Chờ đóng gói".');
+        }
+
+        $validated = $request->validate([
+            'cancel_reason' => 'nullable|string|max:255',
+        ]);
+
+        $reason = trim((string) ($validated['cancel_reason'] ?? ''));
+        if ($reason === '') {
+            $reason = 'Khách hàng tự hủy đơn';
+        }
+
+        try {
+            $this->orderService->cancel($order, Auth::user(), 'Khách hàng hủy: ' . $reason);
+
+            return back()->with('success', 'Đã hủy đơn hàng #HTD-' . str_pad((string) $order->id, 6, '0', STR_PAD_LEFT) . ' thành công và hoàn lại tồn kho.');
+        } catch (BusinessException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+            return back()->with('error', 'Không thể hủy đơn hàng lúc này. Vui lòng thử lại.');
+        }
     }
 }
 

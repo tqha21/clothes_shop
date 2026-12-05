@@ -39,11 +39,21 @@
 
     <!-- KHỐI HƯỚNG DẪN THANH TOÁN (BANK / MOMO / VNPAY / COD) -->
     @if($order->payment_method === 'BANK')
-    <div class="print:border print:border-slate-300 bg-white rounded-3xl shadow-lg shadow-slate-200/50 border-2 border-indigo-500/80 p-6 sm:p-8 mb-8 relative overflow-hidden">
+    @php
+        $bankCode = config('sepay.bank_code', 'TCB');
+        $bankName = config('sepay.bank_name', 'Techcombank (TCB)');
+        $bankAcc = config('sepay.account_number', '202108059999');
+        $bankOwner = config('sepay.account_name', 'TA QUANG HA');
+        $orderPrefix = config('sepay.order_prefix', 'HTD');
+        $transferContent = $orderPrefix . $order->id;
+        $qrUrl = "https://img.vietqr.io/image/{$bankCode}-{$bankAcc}-compact2.png?amount={$order->total}&addInfo={$transferContent}&accountName=" . urlencode($bankOwner);
+        $isPaid = $order->payment_status === 'paid';
+    @endphp
+    <div id="bank-payment-card" class="print:border print:border-slate-300 bg-white rounded-3xl shadow-lg shadow-slate-200/50 border-2 {{ $isPaid ? 'border-emerald-500' : 'border-indigo-500/80' }} p-6 sm:p-8 mb-8 relative overflow-hidden">
         <div class="flex flex-col sm:flex-row items-center justify-between pb-4 mb-6 border-b border-slate-100 gap-3">
             <div class="flex items-center gap-3">
-                <div class="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center border border-indigo-100">
-                    <svg class="w-6 h-6 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div class="w-12 h-12 rounded-2xl {{ $isPaid ? 'bg-emerald-50 border-emerald-100' : 'bg-indigo-50 border-indigo-100' }} flex items-center justify-center border">
+                    <svg class="w-6 h-6 {{ $isPaid ? 'text-emerald-600' : 'text-indigo-600' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
                     </svg>
                 </div>
@@ -52,29 +62,41 @@
                         Quét Mã VietQR Chuyển Khoản
                         <span class="bg-red-100 text-red-700 text-xs font-bold px-2.5 py-0.5 rounded-full">Napas 247</span>
                     </h2>
-                    <p class="text-xs text-slate-500">Mã QR đã bao gồm chính xác số tiền & nội dung đơn hàng</p>
+                    <p class="text-xs text-slate-500">Hệ thống tự động xác nhận ngay khi tiền vào tài khoản</p>
                 </div>
             </div>
-            <span class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                Chờ chuyển khoản
+            <span id="payment-status-badge" class="text-xs font-semibold px-3 py-1.5 rounded-xl {{ $isPaid ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200' }} flex items-center gap-1.5">
+                @if($isPaid)
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    Đã thanh toán thành công
+                @else
+                    <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                    Chờ chuyển khoản (Tự động kiểm tra)
+                @endif
             </span>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+        <div id="bank-paid-banner" class="{{ $isPaid ? '' : 'hidden' }} p-5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-full bg-emerald-500 text-white flex items-center justify-center flex-shrink-0">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+            </div>
+            <div>
+                <h3 class="font-bold text-base text-emerald-900">Thanh toán VietQR đã được xác nhận thành công!</h3>
+                <p class="text-xs sm:text-sm text-emerald-700 mt-0.5">Hệ thống đã nhận được khoản thanh toán <strong>{{ number_format($order->total) }}đ</strong> cho đơn hàng <strong>#{{ $transferContent }}</strong>. Đơn hàng đang được chuẩn bị giao.</p>
+            </div>
+        </div>
+
+        <div id="bank-qr-container" class="{{ $isPaid ? 'hidden' : 'grid' }} grid-cols-1 md:grid-cols-12 gap-8 items-center">
             <!-- QR Image Box -->
             <div class="md:col-span-5 flex flex-col items-center text-center">
                 <div class="p-3 bg-gradient-to-b from-indigo-50 to-white rounded-2xl border border-slate-200 shadow-inner">
-                    @php
-                        $qrUrl = "https://img.vietqr.io/image/TCB-202108059999-compact2.png?amount={$order->total}&addInfo=HTD{$order->id}&accountName=TA%20QUANG%20HA";
-                    @endphp
                     <img src="{{ $qrUrl }}" 
-                         alt="Mã QR VietQR Đơn Hàng #HTD-{{ $order->id }}" 
+                         alt="Mã QR VietQR Đơn Hàng #{{ $transferContent }}" 
                          class="w-56 h-56 object-contain rounded-xl bg-white shadow-sm"
                          id="qr-image">
                 </div>
                 <div class="mt-3 flex items-center gap-2">
-                    <a href="{{ $qrUrl }}" download="VietQR_HTD_{{ $order->id }}.png" target="_blank" class="text-xs font-semibold px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition flex items-center gap-1">
+                    <a href="{{ $qrUrl }}" download="VietQR_{{ $transferContent }}.png" target="_blank" class="text-xs font-semibold px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition flex items-center gap-1">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
                         Tải mã QR
                     </a>
@@ -87,19 +109,19 @@
                 <div class="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-3 text-xs sm:text-sm">
                     <div class="flex items-center justify-between pb-2 border-b border-slate-200/80">
                         <span class="text-slate-500">Ngân hàng:</span>
-                        <strong class="text-slate-900 font-bold uppercase">Techcombank (TCB)</strong>
+                        <strong class="text-slate-900 font-bold uppercase">{{ $bankName }}</strong>
                     </div>
 
                     <div class="flex items-center justify-between pb-2 border-b border-slate-200/80">
                         <span class="text-slate-500">Chủ tài khoản:</span>
-                        <strong class="text-slate-900 font-bold uppercase">TẠ QUANG HÀ</strong>
+                        <strong class="text-slate-900 font-bold uppercase">{{ $bankOwner }}</strong>
                     </div>
 
                     <div class="flex items-center justify-between pb-2 border-b border-slate-200/80">
                         <span class="text-slate-500">Số tài khoản:</span>
                         <div class="flex items-center gap-2">
-                            <span class="font-mono text-base font-bold text-red-600">202108059999</span>
-                            <button type="button" onclick="copyText('202108059999', 'Số tài khoản')" class="px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-indigo-600 hover:bg-indigo-50 transition shadow-2xs">Sao chép</button>
+                            <span class="font-mono text-base font-bold text-red-600">{{ $bankAcc }}</span>
+                            <button type="button" onclick="copyText('{{ $bankAcc }}', 'Số tài khoản')" class="px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-indigo-600 hover:bg-indigo-50 transition shadow-2xs">Sao chép</button>
                         </div>
                     </div>
 
@@ -114,8 +136,8 @@
                     <div class="flex items-center justify-between">
                         <span class="text-slate-500">Nội dung chuyển khoản:</span>
                         <div class="flex items-center gap-2">
-                            <span class="font-mono font-bold text-slate-900 bg-yellow-100 text-yellow-900 px-2.5 py-1 rounded-lg">HTD{{ $order->id }}</span>
-                            <button type="button" onclick="copyText('HTD{{ $order->id }}', 'Nội dung chuyển khoản')" class="px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-indigo-600 hover:bg-indigo-50 transition shadow-2xs">Sao chép</button>
+                            <span class="font-mono font-bold text-slate-900 bg-yellow-100 text-yellow-900 px-2.5 py-1 rounded-lg">{{ $transferContent }}</span>
+                            <button type="button" onclick="copyText('{{ $transferContent }}', 'Nội dung chuyển khoản')" class="px-2 py-1 bg-white border border-slate-200 rounded text-xs font-semibold text-indigo-600 hover:bg-indigo-50 transition shadow-2xs">Sao chép</button>
                         </div>
                     </div>
                 </div>
@@ -123,7 +145,7 @@
                 <div id="transfer-confirm-box" class="pt-2">
                     <button type="button" onclick="confirmTransferPaid()" id="btn-paid-confirm" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                        Tôi Đã Chuyển Khoản Xong
+                        Kiểm Tra Thanh Toán Ngay
                     </button>
                 </div>
             </div>
@@ -481,13 +503,63 @@ function copyText(text, label) {
     });
 }
 
-function confirmTransferPaid() {
-    const btn = document.getElementById('btn-paid-confirm');
-    btn.innerHTML = '✓ Đã ghi nhận chuyển khoản!';
-    btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
-    btn.classList.add('bg-slate-800', 'cursor-default');
-    btn.disabled = true;
-    showToast('Cảm ơn bạn! Đơn hàng sẽ được nhân viên đối soát và chuẩn bị ngay.', 'success');
+async function checkBankPaymentStatus(manual = false) {
+    try {
+        const res = await fetch(`{{ route('checkout.payment-status', $order->id) }}`, {
+            headers: { 'Accept': 'application/json' }
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (data.paid) {
+            const card = document.getElementById('bank-payment-card');
+            const badge = document.getElementById('payment-status-badge');
+            const qrBox = document.getElementById('bank-qr-container');
+            const paidBanner = document.getElementById('bank-paid-banner');
+
+            if (card) {
+                card.classList.remove('border-indigo-500/80');
+                card.classList.add('border-emerald-500');
+            }
+            if (badge) {
+                badge.className = 'text-xs font-semibold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5';
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Đã thanh toán thành công';
+            }
+            if (qrBox) qrBox.classList.add('hidden');
+            if (paidBanner) paidBanner.classList.remove('hidden');
+
+            showToast('Thanh toán VietQR đã được xác nhận thành công!', 'success');
+            if (window.paymentPollTimer) {
+                clearInterval(window.paymentPollTimer);
+            }
+            return true;
+        } else if (manual) {
+            showToast('Chưa ghi nhận giao dịch mới. Hệ thống vẫn đang tự động kiểm tra...', 'info');
+        }
+    } catch (e) {
+        if (manual) showToast('Không thể kiểm tra trạng thái lúc này.', 'error');
+    }
+    return false;
 }
+
+async function confirmTransferPaid() {
+    const btn = document.getElementById('btn-paid-confirm');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ Đang kiểm tra giao dịch...';
+    }
+    const paid = await checkBankPaymentStatus(true);
+    if (!paid && btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg> Kiểm Tra Thanh Toán Ngay';
+    }
+}
+
+@if($order->payment_method === 'BANK' && $order->payment_status !== 'paid')
+document.addEventListener('DOMContentLoaded', () => {
+    window.paymentPollTimer = setInterval(() => {
+        checkBankPaymentStatus(false);
+    }, 3000);
+});
+@endif
 </script>
 @endsection

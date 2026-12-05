@@ -15,6 +15,7 @@ class ChatbotController extends Controller
      */
     public function chat(Request $request)
     {
+         Log::error('CHATBOT_DEBUG_REQUEST_RECEIVED');
         $request->validate([
             'message' => 'required|string|max:1000',
             'history' => 'nullable|array',
@@ -31,14 +32,19 @@ class ChatbotController extends Controller
         $openaiKey = config('services.ai.openai_api_key');
         $deepseekKey = config('services.ai.deepseek_api_key');
 
-        $activeKey = ($provider === 'openai') ? $openaiKey : $deepseekKey;
-        if (empty($activeKey) && !empty($openaiKey)) {
-            $provider = 'openai';
-            $activeKey = $openaiKey;
-        } elseif (empty($activeKey) && !empty($deepseekKey)) {
-            $provider = 'deepseek';
-            $activeKey = $deepseekKey;
-        }
+        if ($provider === 'cloudflare') {
+    $activeKey = config('services.ai.cloudflare_secret');
+} else {
+    $activeKey = ($provider === 'openai') ? $openaiKey : $deepseekKey;
+
+    if (empty($activeKey) && !empty($openaiKey)) {
+        $provider = 'openai';
+        $activeKey = $openaiKey;
+    } elseif (empty($activeKey) && !empty($deepseekKey)) {
+        $provider = 'deepseek';
+        $activeKey = $deepseekKey;
+    }
+}
 
         // 3. Nếu có API key, gọi AI (DeepSeek / OpenAI)
         if (!empty($activeKey)) {
@@ -117,6 +123,27 @@ class ChatbotController extends Controller
             'role' => 'user',
             'content' => $userMessage
         ];
+
+         if ($provider === 'cloudflare') {
+    $response = Http::withToken($apiKey)
+        ->acceptJson()
+        ->timeout(25)
+        ->post(config('services.ai.cloudflare_url'), [
+            'message' => $userMessage,
+            'messages' => $messages,
+        ]);
+
+    if ($response->successful()) {
+        $reply = $response->json('reply');
+        return is_string($reply) ? $reply : null;
+    }
+
+    Log::warning('Cloudflare AI Error', [
+        'status' => $response->status(),
+    ]);
+
+    return null;
+}
 
         $response = Http::withToken($apiKey)
             ->timeout(25)

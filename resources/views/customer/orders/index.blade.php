@@ -15,6 +15,20 @@
             <span class="text-slate-900 font-semibold">Đơn hàng của tôi</span>
         </nav>
 
+        @if(session('success'))
+        <div class="mb-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-medium flex items-center gap-2.5">
+            <span class="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">✓</span>
+            <span>{{ session('success') }}</span>
+        </div>
+        @endif
+
+        @if(session('error'))
+        <div class="mb-5 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm font-medium flex items-center gap-2.5">
+            <span class="w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">!</span>
+            <span>{{ session('error') }}</span>
+        </div>
+        @endif
+
         <!-- User Profile Quick Bar -->
         <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/80 mb-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div class="flex items-center gap-4">
@@ -176,6 +190,16 @@
                     </div>
 
                     <div class="flex items-center gap-2 flex-wrap">
+                        @if($order->status === 'pending')
+                        <!-- Nút hủy đơn hàng -->
+                        <button type="button"
+                                onclick="openCancelModal({{ $order->id }}, '#HTD-{{ str_pad($order->id, 6, '0', STR_PAD_LEFT) }}')"
+                                class="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl border border-red-200 transition flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                            Hủy Đơn Hàng
+                        </button>
+                        @endif
+
                         <!-- Nút in hóa đơn -->
                         <a href="{{ route('orders.invoice.print', ['order' => $order->id, 'autoprint' => 1]) }}" target="_blank" class="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 shadow-2xs transition flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
@@ -215,5 +239,67 @@
 
     </div>
 </div>
+
+<!-- Modal Hủy Đơn Hàng -->
+<div id="cancelOrderModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+        <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+            <h3 class="text-base font-bold text-slate-900">Xác nhận hủy đơn hàng <span id="cancelModalOrderCode" class="text-red-600"></span></h3>
+            <button type="button" onclick="closeCancelModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold">✕</button>
+        </div>
+        <form id="cancelOrderForm" method="POST" action="">
+            @csrf
+            <p class="text-xs text-slate-500 mb-3">Vui lòng chọn hoặc nhập lý do hủy đơn (đơn hàng sẽ được hủy ngay và hoàn lại tồn kho):</p>
+            <div class="space-y-2 mb-4 text-xs text-slate-700">
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                    <input type="radio" name="reason_preset" value="Muốn thay đổi địa chỉ / số điện thoại nhận hàng" class="accent-red-600" onchange="syncCancelReason(this.value)" checked>
+                    <span>Muốn thay đổi địa chỉ / số điện thoại nhận hàng</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                    <input type="radio" name="reason_preset" value="Muốn thay đổi sản phẩm / kích thước / màu sắc" class="accent-red-600" onchange="syncCancelReason(this.value)">
+                    <span>Muốn thay đổi sản phẩm / kích thước / màu sắc</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                    <input type="radio" name="reason_preset" value="Đổi ý, không muốn mua nữa" class="accent-red-600" onchange="syncCancelReason(this.value)">
+                    <span>Đổi ý, không muốn mua nữa</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                    <input type="radio" name="reason_preset" value="other" class="accent-red-600" onchange="syncCancelReason('')">
+                    <span>Lý do khác</span>
+                </label>
+            </div>
+            <input type="text" id="cancelReasonInput" name="cancel_reason" value="Muốn thay đổi địa chỉ / số điện thoại nhận hàng" maxlength="255" placeholder="Nhập lý do hủy đơn..." class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:border-red-500 mb-4">
+            <div class="flex items-center justify-end gap-2">
+                <button type="button" onclick="closeCancelModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Đóng</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition">Xác Nhận Hủy Đơn</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function openCancelModal(orderId, orderCode) {
+    const modal = document.getElementById('cancelOrderModal');
+    const form = document.getElementById('cancelOrderForm');
+    document.getElementById('cancelModalOrderCode').textContent = orderCode;
+    form.action = '/tai-khoan/don-hang/' + orderId + '/huy';
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+function closeCancelModal() {
+    const modal = document.getElementById('cancelOrderModal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+function syncCancelReason(val) {
+    const input = document.getElementById('cancelReasonInput');
+    if (val) {
+        input.value = val;
+    } else {
+        input.value = '';
+        input.focus();
+    }
+}
+</script>
 @endsection
 

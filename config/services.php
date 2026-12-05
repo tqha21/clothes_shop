@@ -47,11 +47,15 @@ return [
     ],
 
     'ai' => [
-        'provider' => env('AI_PROVIDER', 'deepseek'),
-        'openai_api_key' => env('OPENAI_API_KEY'),
-        'openai_model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
-        'deepseek_api_key' => env('DEEPSEEK_API_KEY'),
-        'deepseek_model' => env('DEEPSEEK_MODEL', 'deepseek-chat'),
-    ],
+    'provider' => env('AI_PROVIDER', 'deepseek'),
 
+    'openai_api_key' => env('OPENAI_API_KEY'),
+    'openai_model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
+
+    'deepseek_api_key' => env('DEEPSEEK_API_KEY'),
+    'deepseek_model' => env('DEEPSEEK_MODEL', 'deepseek-chat'),
+
+    'cloudflare_url' => env('CLOUDFLARE_AI_URL'),
+    'cloudflare_secret' => env('CHATBOT_SECRET'),
+],
 ];

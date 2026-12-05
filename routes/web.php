@@ -35,8 +35,9 @@ Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::get('/san-pham', [ProductController::class, 'index'])->name('products.index');
 Route::get('/san-pham/{slug}', [ProductController::class, 'show'])->name('products.show');
 Route::post('/san-pham/{product}/review', [ReviewController::class, 'store'])->name('products.reviews.store');
-Route::post('/chatbot/message', [ChatbotController::class, 'chat'])->name('chatbot.message');
-
+Route::post('/chatbot/message', [ChatbotController::class, 'chat'])
+    ->middleware('throttle:10,1')
+    ->name('chatbot.message');
 // Blog/Posts Routes
 Route::get('/tin-tuc', [PostController::class, 'index'])->name('posts.index');
 Route::get('/tin-tuc/{slug}', [PostController::class, 'show'])->name('posts.show');
@@ -46,6 +47,8 @@ Route::view('/uu-dai', 'promotions.index')->name('promotions.index');
 Route::get('/he-thong-cua-hang', [StoresController::class, 'index'])->name('stores.index');
 Route::view('/gioi-thieu', 'about')->name('about');
 Route::view('/lien-he', 'contact')->name('contact');
+Route::view('/privacy-policy', 'privacy-policy')->name('privacy.policy');
+Route::view('/terms-of-service', 'terms-of-service')->name('terms.service');
 
 // Cart Routes
 Route::get('/gio-hang', [CartController::class, 'index'])->name('cart.index');
@@ -59,8 +62,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/thanh-toan', [CheckoutController::class, 'process'])->name('checkout.process');
     Route::get('/thanh-toan/vnpay-return', [CheckoutController::class, 'vnpayReturn'])->name('checkout.vnpay.return');
     Route::get('/dat-hang-thanh-cong/{order}', [CheckoutController::class, 'success'])->name('checkout.success');
+    Route::get('/thanh-toan/kiem-tra-trang-thai/{order}', [\App\Http\Controllers\PaymentWebhookController::class, 'checkStatus'])->name('checkout.payment-status');
     Route::get('/tai-khoan/don-hang', [CustomerOrderController::class, 'index'])->name('customer.orders.index');
     Route::get('/tai-khoan/don-hang/{order}', [CustomerOrderController::class, 'show'])->name('customer.orders.show');
+    Route::post('/tai-khoan/don-hang/{order}/huy', [CustomerOrderController::class, 'cancel'])->name('customer.orders.cancel');
     Route::get('/don-hang/{order}/in-hoa-don', [CustomerOrderController::class, 'printInvoice'])->name('orders.invoice.print');
 });
 

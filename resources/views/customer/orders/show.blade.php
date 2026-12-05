@@ -20,12 +20,41 @@
                 <a href="{{ route('customer.orders.index') }}" class="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition flex items-center gap-1">
                     ← Danh sách đơn hàng
                 </a>
+                @if($order->status === 'pending' && $order->user_id === auth()->id())
+                <button type="button" onclick="document.getElementById('cancelShowOrderModal').classList.remove('hidden'); document.getElementById('cancelShowOrderModal').classList.add('flex');" class="px-3.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-xl text-xs font-bold transition flex items-center gap-1">
+                    ✕ Hủy Đơn Hàng
+                </button>
+                @endif
                 <a href="{{ route('orders.invoice.print', ['order' => $order->id, 'autoprint' => 1]) }}" target="_blank" class="px-4 py-1.5 bg-gradient-to-r from-red-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-xs hover:opacity-95 transition flex items-center gap-1.5">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                     In Hóa Đơn
                 </a>
             </div>
         </div>
+
+        @if(session('success'))
+        <div class="mb-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-medium flex items-center gap-2.5">
+            <span class="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">✓</span>
+            <span>{{ session('success') }}</span>
+        </div>
+        @endif
+
+        @if(session('error'))
+        <div class="mb-5 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm font-medium flex items-center gap-2.5">
+            <span class="w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">!</span>
+            <span>{{ session('error') }}</span>
+        </div>
+        @endif
+
+        @if($order->status === 'cancelled')
+        <div class="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center font-bold flex-shrink-0">✕</div>
+            <div>
+                <h3 class="text-sm font-bold text-red-900">Đơn hàng đã bị hủy</h3>
+                <p class="text-xs text-red-700">Đơn hàng #HTD-{{ str_pad($order->id, 6, '0', STR_PAD_LEFT) }} đã được hủy{{ $order->cancelled_at ? ' vào lúc ' . $order->cancelled_at->format('H:i d/m/Y') : '' }}. Tồn kho đã được hoàn lại hệ thống.</p>
+            </div>
+        </div>
+        @endif
 
         <!-- THÔNG TIN VẬN CHUYỂN & LỘ TRÌNH CHUẨN SHOPEE EXPRESS -->
         <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden mb-6">
@@ -294,5 +323,25 @@
 
     </div>
 </div>
+
+@if($order->status === 'pending' && $order->user_id === auth()->id())
+<div id="cancelShowOrderModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+        <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+            <h3 class="text-base font-bold text-slate-900">Xác nhận hủy đơn #HTD-{{ str_pad($order->id, 6, '0', STR_PAD_LEFT) }}</h3>
+            <button type="button" onclick="document.getElementById('cancelShowOrderModal').classList.add('hidden'); document.getElementById('cancelShowOrderModal').classList.remove('flex');" class="text-slate-400 hover:text-slate-600 text-lg font-bold">✕</button>
+        </div>
+        <form method="POST" action="{{ route('customer.orders.cancel', $order->id) }}">
+            @csrf
+            <p class="text-xs text-slate-500 mb-3">Bạn chắc chắn muốn hủy đơn hàng này? Sản phẩm sẽ được hoàn lại vào kho.</p>
+            <input type="text" name="cancel_reason" value="Khách hàng muốn thay đổi đơn hàng" maxlength="255" placeholder="Nhập lý do hủy đơn..." class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:border-red-500 mb-4">
+            <div class="flex items-center justify-end gap-2">
+                <button type="button" onclick="document.getElementById('cancelShowOrderModal').classList.add('hidden'); document.getElementById('cancelShowOrderModal').classList.remove('flex');" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Đóng</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition">Xác Nhận Hủy Đơn</button>
+            </div>
+        </form>
+    </div>
+</div>
+@endif
 @endsection
 

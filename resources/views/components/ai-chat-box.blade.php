@@ -141,12 +141,14 @@
 
         <!-- Chat Input Form (Fixed at bottom) -->
         <div class="flex-shrink-0 p-3 bg-white border-t border-slate-200">
+            <div id="ai-turnstile" class="mb-2"></div>
             <form id="ai-chat-form" class="flex items-center gap-2">
                 <div class="relative flex-1">
                     <input 
                         type="text" 
                         id="ai-user-input" 
                         placeholder="Hỏi AI về áo mùa đông, size, mẫu mới..." 
+                        maxlength="1000"
                         autocomplete="off"
                         class="w-full pl-4 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all placeholder:text-slate-400"
                     />
@@ -334,7 +336,68 @@
     let isOpen = false;
     let chatHistory = [];
     let currentConsultProduct = '';
-    const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    const WORKER_URL = 'https://htd-store-ai.tqha805.workers.dev/message';
+    const SITE_KEY = '0x4AAAAAAGf0sV4QxOs5Greo';
+    const USE_CLOUDFLARE = window.location.origin === 'https://clothesshop.page.gd';
+
+const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    let busy = false;
+    let widgetId = null;
+    let pending = null;
+    let scriptPromise;
+    function loadTurnstile() {
+        if (window.turnstile) return Promise.resolve();
+        if (!scriptPromise) scriptPromise = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+            script.onload = resolve;
+            script.onerror = () => { scriptPromise = null; script.remove(); reject(new Error('Turnstile unavailable')); };
+            document.head.appendChild(script);
+        });
+        return scriptPromise;
+    }
+    async function getToken() {
+        await loadTurnstile();
+        return new Promise((resolve, reject) => {
+            const finish = (error, token) => {
+                if (!pending) return;
+                clearTimeout(pending.timer);
+                pending = null;
+                error ? reject(error) : resolve(token);
+            };
+            pending = {timer: setTimeout(() => finish(new Error('Verification timeout')), 90000)};
+            try {
+                if (widgetId !== null) window.turnstile.remove(widgetId);
+                widgetId = window.turnstile.render('#ai-turnstile', {
+                    sitekey: SITE_KEY, action: 'chatbot', execution: 'execute',
+                    appearance: 'interaction-only', size: 'flexible',
+                    callback: token => finish(null, token),
+                    'error-callback': () => finish(new Error('Verification failed')),
+                    'expired-callback': () => finish(new Error('Verification expired'))
+                });
+                window.turnstile.execute(widgetId);
+            } catch (error) { finish(error); }
+        });
+    }
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function normalizeProducts(items) {
+        if (!Array.isArray(items)) return [];
+        return items.slice(0, 6).filter(p => p && typeof p.slug === 'string' && /^[\p{L}\p{N}_-]+$/u.test(p.slug)).map(p => {
+            const price = Number(p.price), sale = Number(p.sale_price);
+            const hasSale = sale > 0 && sale < price;
+            const format = n => Number.isFinite(n) ? n.toLocaleString('vi-VN') + ' đ' : 'Liên hệ';
+            let image = '/images/logo.png';
+            const raw = String(p.image || '');
+            if (raw.startsWith('dummy_url|')) {
+                try { const u = new URL(raw.slice(10)); if (u.protocol === 'https:') image = u.href; } catch (_) {}
+            } else if (raw && !raw.includes('..') && !raw.includes('\\') && !raw.includes(':')) {
+                image = '/storage/' + raw.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
+            }
+            return {name: String(p.name || ''), url: '/san-pham/' + encodeURIComponent(p.slug), image, price: format(price), sale_price: hasSale ? format(sale) : null, has_sale: hasSale};
+        });
+    }
 
     // Scroll to bottom of message list
     function scrollToBottom() {
@@ -391,6 +454,7 @@
 
     // Clear chat
     clearBtn.addEventListener('click', () => {
+        if (busy) return;
         chatHistory = [];
         const welcomeMsg = chatMessages.querySelector('.ai-msg-item');
         chatMessages.innerHTML = '';
@@ -400,37 +464,7 @@
 
     // Helper: Parse markdown đơn giản (bold, links, linebreaks)
     function parseSimpleMarkdown(text) {
-        if (!text) return '';
-        let escaped = text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
-
-        // Links sản phẩm: [Tên sản phẩm](/san-pham/slug) -> Gắn thêm nút "📏 Tư vấn" trực tiếp ngay cạnh tên sản phẩm!
-        escaped = escaped.replace(/\[([^\]]+)\]\((\/san-pham\/[^)]+)\)/g, function(match, productName, productUrl) {
-            const cleanName = productName.replace(/"/g, '&quot;');
-            return '<span class="inline-flex items-center gap-1.5 flex-wrap my-0.5 align-middle">'
-                 + '<a href="' + productUrl + '" target="_blank" class="font-bold text-indigo-600 hover:text-indigo-800 underline">' + productName + ' ↗</a>'
-                 + '<button type="button" class="ai-consult-btn inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-purple-700 hover:text-white bg-purple-50 hover:bg-gradient-to-r hover:from-purple-600 hover:to-indigo-600 border border-purple-200 hover:border-transparent rounded-lg shadow-2xs transition-all cursor-pointer select-none" data-product-name="' + cleanName + '" title="Tư vấn chọn size cho ' + cleanName + '">'
-                 + '<span>📏</span> Tư vấn'
-                 + '</button>'
-                 + '</span>';
-        });
-
-        // Generic Links: [Text](url)
-        escaped = escaped.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" class="font-semibold text-indigo-600 hover:underline">$1 ↗</a>');
-
-        // Bold: **text**
-        escaped = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-
-        // Bullet points
-        escaped = escaped.replace(/^[•\-\*]\s+(.*)$/gm, '<li>$1</li>');
-        escaped = escaped.replace(/(<li>.*<\/li>)/gs, '<ul>$1</ul>');
-
-        // Line breaks
-        escaped = escaped.replace(/\n\n/g, '<br><br>').replace(/\n/g, '<br>');
-
-        return escaped;
+        return escapeHtml(text).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
     }
 
     // Tạo HTML danh sách sản phẩm gợi ý
@@ -440,22 +474,22 @@
         let html = `
             <div class="mt-3 pt-3 border-t border-slate-200/80 space-y-2">
                 <p class="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1">
-                    <span>🛍️ Sản phẩm gợi ý cho bạn:</span>
+                    <span>🛍️ Sản phẩm gợi ý (giá tham khảo):</span>
                 </p>
                 <div class="space-y-2">
         `;
 
         products.forEach(p => {
-            const escapedName = (p.name || '').replace(/"/g, '&quot;');
+            const escapedName = escapeHtml(p.name);
             html += `
                 <div class="flex items-center gap-2 p-2 rounded-xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 hover:border-indigo-200 transition-all">
-                    <a href="${p.url}" target="_blank" class="flex items-center gap-2.5 flex-1 min-w-0 no-underline text-inherit group">
-                        <img src="${p.image}" class="w-12 h-12 rounded-lg object-cover bg-white flex-shrink-0 border border-slate-200" alt="${escapedName}">
+                    <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2.5 flex-1 min-w-0 no-underline text-inherit group">
+                        <img src="${escapeHtml(p.image)}" class="w-12 h-12 rounded-lg object-cover bg-white flex-shrink-0 border border-slate-200" alt="${escapedName}">
                         <div class="flex-1 min-w-0">
                             <h5 class="text-xs font-semibold text-slate-900 group-hover:text-indigo-600 line-clamp-1" title="${escapedName}">${escapedName}</h5>
                             <div class="flex items-center gap-1.5 mt-0.5">
-                                <span class="text-xs font-bold text-red-600">${p.sale_price || p.price}</span>
-                                ${p.has_sale ? `<span class="text-[10px] text-slate-400 line-through">${p.price}</span>` : ''}
+                                <span class="text-xs font-bold text-red-600">${escapeHtml(p.sale_price || p.price)}</span>
+                                ${p.has_sale ? `<span class="text-[10px] text-slate-400 line-through">${escapeHtml(p.price)}</span>` : ''}
                             </div>
                         </div>
                     </a>
@@ -466,7 +500,7 @@
                             title="Tư vấn chọn size chuẩn theo chiều cao cân nặng">
                             <span>📏</span> Tư vấn
                         </button>
-                        <a href="${p.url}" target="_blank" class="text-[11px] text-indigo-600 font-bold px-2 py-1 bg-white hover:bg-indigo-600 hover:text-white border border-slate-200 hover:border-indigo-600 rounded-lg shadow-2xs transition-all flex-shrink-0 no-underline">
+                        <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-indigo-600 font-bold px-2 py-1 bg-white hover:bg-indigo-600 hover:text-white border border-slate-200 hover:border-indigo-600 rounded-lg shadow-2xs transition-all flex-shrink-0 no-underline">
                             Xem ↗
                         </a>
                     </div>
@@ -490,7 +524,7 @@
             item.classList.add('justify-end');
             item.innerHTML = `
                 <div class="max-w-[82%] bg-gradient-to-r from-indigo-600 to-purple-600 text-white p-3.5 rounded-2xl rounded-tr-sm shadow-md text-[13.5px] leading-relaxed">
-                    ${content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
+                    ${escapeHtml(content)}
                 </div>
             `;
         } else {
@@ -512,8 +546,11 @@
 
     // Send Message Handler
     async function sendMessage(text) {
-        const msg = text || userInput.value.trim();
-        if (!msg) return;
+        const msg = String(text || userInput.value).trim();
+        if (!msg || busy) return;
+        if (msg.length > 1000) { appendMessage('assistant', 'Vui lòng nhập tối đa 1000 ký tự.'); return; }
+        busy = true;
+        const history = chatHistory.slice(-6).map(item => ({role: item.role, content: item.content.slice(0, 1000)}));
 
         if (quickSizeBar) {
             quickSizeBar.classList.add('hidden');
@@ -531,24 +568,60 @@
         scrollToBottom();
 
         try {
-            const response = await fetch('/chatbot/message', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': CSRF_TOKEN,
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify({
-                    message: msg,
-                    history: chatHistory
-                })
-            });
+            let response;
 
+if (USE_CLOUDFLARE) {
+    const turnstileToken = await getToken();
+
+    response = await fetch(WORKER_URL, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+        },
+        credentials: 'omit',
+        body: JSON.stringify({
+            message: msg,
+            history,
+            turnstileToken
+        })
+    });
+} else {
+    const formData = new URLSearchParams();
+
+    formData.append('message', msg);
+    formData.append('_token', CSRF_TOKEN);
+
+    history.forEach((item, index) => {
+        formData.append(`history[${index}][role]`, item.role);
+        formData.append(`history[${index}][content]`, item.content);
+    });
+
+    response = await fetch('/chatbot/message', {
+        method: 'POST',
+        headers: {
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': CSRF_TOKEN
+        },
+        credentials: 'same-origin',
+        body: formData
+    });
+}
             const data = await response.json();
+            if (!response.ok) {
+                appendMessage('assistant', response.status === 429 ? 'Bạn gửi quá nhiều tin nhắn. Vui lòng thử lại sau.' : response.status === 403 ? 'Xác thực bảo mật thất bại. Vui lòng thử lại.' : 'Hệ thống AI đang bận. Vui lòng thử lại sau.');
+                return;
+            }
             typingIndicator.classList.add('hidden');
 
             if (data.success && data.reply) {
-                appendMessage('assistant', data.reply, data.products || []);
+               appendMessage(
+    'assistant',
+    data.reply,
+    USE_CLOUDFLARE
+        ? normalizeProducts(data.products)
+        : (data.products || [])
+);
                 chatHistory.push({ role: 'assistant', content: data.reply });
             } else {
                 appendMessage('assistant', 'Dạ hiện tại hệ thống AI đang bận một chút, anh/chị có thể thử lại sau giây lát hoặc liên hệ hotline để được hỗ trợ ngay ạ! 🙏');
@@ -558,6 +631,9 @@
             typingIndicator.classList.add('hidden');
             appendMessage('assistant', 'Dạ kết nối mạng có gián đoạn. Anh/chị vui lòng kiểm tra kết nối và nhắn lại giúp em nhé!');
         } finally {
+            busy = false;
+            typingIndicator.classList.add('hidden');
+            if (widgetId !== null) { try { window.turnstile.remove(widgetId); } catch (_) {} widgetId = null; }
             userInput.disabled = false;
             sendBtn.disabled = false;
             userInput.focus();
@@ -699,6 +775,7 @@
                 e.preventDefault();
                 submitQuickConsult();
             }
+            
         });
     });
 

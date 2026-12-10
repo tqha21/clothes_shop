@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Order;
 use App\Models\Payment;
 use Illuminate\Http\JsonResponse;
@@ -145,6 +146,47 @@ class PaymentWebhookController extends Controller
             'paid' => $order->payment_status === 'paid',
             'payment_status' => $order->payment_status,
             'status' => $order->status,
+        ]);
+    }
+
+    /**
+     * Khách hàng bấm "Tôi Đã Chuyển Khoản Xong" để báo Admin kiểm tra tiền về.
+     */
+    public function markTransferred(Order $order): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user || $order->user_id !== $user->id) {
+            return response()->json(['success' => false, 'message' => 'Không có quyền thao tác đơn hàng này.'], 403);
+        }
+
+        if ($order->status === 'cancelled') {
+            return response()->json(['success' => false, 'message' => 'Đơn hàng đã bị hủy.'], 400);
+        }
+
+        if ($order->payment_status === 'paid') {
+            return response()->json(['success' => true, 'paid' => true, 'message' => 'Đơn hàng đã được xác nhận thanh toán trước đó.']);
+        }
+
+        $order->update([
+            'payment_status' => 'pending_verify',
+        ]);
+
+        try {
+            ActivityLog::create([
+                'description' => 'Khách hàng báo đã chuyển khoản thành công, chờ Admin xác nhận tiền về.',
+                'causer_id' => $user->id,
+                'subject_type' => Order::class,
+                'subject_id' => $order->id,
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        return response()->json([
+            'success' => true,
+            'paid' => false,
+            'payment_status' => 'pending_verify',
+            'message' => 'Đã ghi nhận thông báo chuyển khoản! Admin sẽ kiểm tra tiền về và xác nhận đơn cho bạn.',
         ]);
     }
 }

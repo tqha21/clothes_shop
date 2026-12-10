@@ -19,7 +19,7 @@ class InventoryController extends Controller
     }
 
     /**
-     * Bảng kiểm kho đa cửa hàng.
+     * Bảng kiểm kho đa cửa hàng.(danh sách tồn kho)
      */
     public function index(Request $request)
     {

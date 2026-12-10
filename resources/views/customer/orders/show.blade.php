@@ -47,15 +47,87 @@
         @endif
 
         @if($order->status === 'cancelled')
-        <div class="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 flex items-center gap-3">
+        @php
+            $refundTx = $order->payments->where('type', 'refund')->sortByDesc('id')->first();
+        @endphp
+        <div class="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 flex items-start gap-3">
             <div class="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center font-bold flex-shrink-0">✕</div>
-            <div>
+            <div class="space-y-1">
                 <h3 class="text-sm font-bold text-red-900">Đơn hàng đã bị hủy</h3>
                 <p class="text-xs text-red-700">Đơn hàng #HTD-{{ str_pad($order->id, 6, '0', STR_PAD_LEFT) }} đã được hủy{{ $order->cancelled_at ? ' vào lúc ' . $order->cancelled_at->format('H:i d/m/Y') : '' }}. Tồn kho đã được hoàn lại hệ thống.</p>
+                @if($order->payment_status === 'refund_pending')
+                    <p class="text-xs font-bold text-amber-800 bg-amber-100/80 border border-amber-200 rounded-lg px-2.5 py-1.5 inline-block">
+                        ⏳ Đang chờ Admin hoàn tiền {{ number_format($refundTx->amount ?? $order->total) }}đ{{ $refundTx && $refundTx->note ? ' — ' . $refundTx->note : '' }}
+                    </p>
+                @elseif($order->payment_status === 'refunded')
+                    <p class="text-xs font-bold text-emerald-800 bg-emerald-100/80 border border-emerald-200 rounded-lg px-2.5 py-1.5 inline-block">
+                        ✓ Đã hoàn tiền {{ number_format($order->refunded_amount ?: $order->total) }}đ thành công{{ $refundTx && $refundTx->reference ? ' (Mã GD: ' . $refundTx->reference . ')' : '' }}
+                    </p>
+                @endif
             </div>
         </div>
         @endif
 
+        <!-- THÔNG TIN VẬN CHUYỂN & LỘ TRÌNH -->
+        @if($order->status === 'cancelled')
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden mb-6">
+            <div class="bg-gradient-to-r from-slate-700 via-slate-800 to-slate-900 p-5 sm:p-7 text-white">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-12 h-12 rounded-2xl bg-red-500/20 flex items-center justify-center text-xl border border-red-400/30 flex-shrink-0 text-red-300 font-bold">
+                            ✕
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h2 class="text-base sm:text-xl font-bold text-white tracking-wide">
+                                    Đơn Hàng Đã Bị Hủy
+                                </h2>
+                                <span class="bg-red-500 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                                    Đã hủy
+                                </span>
+                            </div>
+                            <p class="text-xs text-slate-300 mt-1">
+                                Không còn giao hàng — tồn kho sản phẩm đã được hoàn lại hệ thống.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="sm:text-right bg-white/10 sm:bg-transparent p-3 sm:p-0 rounded-2xl border border-white/15 sm:border-0">
+                        <span class="text-xs text-slate-300 block">Thời gian hủy:</span>
+                        <strong class="text-sm sm:text-base font-bold text-white block">
+                            {{ $order->cancelled_at ? $order->cancelled_at->format('H:i d/m/Y') : $order->updated_at->format('H:i d/m/Y') }}
+                        </strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-6 sm:p-8">
+                <h3 class="text-sm font-bold text-slate-900 mb-6 flex items-center gap-2">
+                    📋 Lịch Sử Đơn Hàng
+                </h3>
+                <div class="relative pl-6 space-y-7 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+                    <div class="relative">
+                        <div class="absolute -left-6 top-1 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold ring-4 ring-white">✓</div>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                            <h5 class="text-xs sm:text-sm font-bold text-slate-900">Đơn hàng đã được đặt</h5>
+                            <span class="text-xs font-mono text-slate-400">{{ $order->created_at->format('H:i d/m/Y') }}</span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">Đơn hàng #HTD-{{ str_pad($order->id, 6, '0', STR_PAD_LEFT) }} đã được tạo trên hệ thống.</p>
+                    </div>
+                    <div class="relative">
+                        <div class="absolute -left-6 top-1 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center text-[10px] font-bold ring-4 ring-red-50">✕</div>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                            <h5 class="text-xs sm:text-sm font-bold text-red-700 flex items-center gap-2">
+                                Đơn hàng đã bị hủy
+                                <span class="text-[10px] font-bold text-red-700 bg-red-100 px-2 py-0.5 rounded-full">Đã hủy</span>
+                            </h5>
+                            <span class="text-xs font-mono text-slate-400">{{ $order->cancelled_at ? $order->cancelled_at->format('H:i d/m/Y') : $order->updated_at->format('H:i d/m/Y') }}</span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">Lệnh giao hàng đã dừng. Tồn kho đã được hoàn lại toàn bộ.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        @else
         <!-- THÔNG TIN VẬN CHUYỂN & LỘ TRÌNH CHUẨN SHOPEE EXPRESS -->
         <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden mb-6">
             <!-- Header Vận chuyển phong cách Shopee -->
@@ -215,6 +287,7 @@
                 </div>
             </div>
         </div>
+        @endif
 
         <!-- Chi tiết sản phẩm & Thông tin nhận hàng (2 Cột) -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -335,6 +408,15 @@
             @csrf
             <p class="text-xs text-slate-500 mb-3">Bạn chắc chắn muốn hủy đơn hàng này? Sản phẩm sẽ được hoàn lại vào kho.</p>
             <input type="text" name="cancel_reason" value="Khách hàng muốn thay đổi đơn hàng" maxlength="255" placeholder="Nhập lý do hủy đơn..." class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:border-red-500 mb-4">
+            @if($order->payment_status === 'paid')
+            <div class="mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2.5">
+                <p class="text-xs font-bold text-amber-900">💰 Thông tin nhận hoàn tiền ({{ number_format($order->total) }}đ)</p>
+                <p class="text-[11px] text-amber-700">Đơn hàng này đã thanh toán. Vui lòng nhập tài khoản ngân hàng để shop hoàn tiền lại cho bạn:</p>
+                <input type="text" name="refund_bank_name" required maxlength="100" placeholder="Tên ngân hàng (VD: Techcombank, Vietcombank, MB...)" class="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 bg-white focus:outline-none focus:border-red-500">
+                <input type="text" name="refund_account_number" required maxlength="50" placeholder="Số tài khoản nhận tiền" class="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 bg-white focus:outline-none focus:border-red-500">
+                <input type="text" name="refund_account_name" required maxlength="100" placeholder="Tên chủ tài khoản (viết hoa không dấu)" class="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 bg-white focus:outline-none focus:border-red-500 uppercase">
+            </div>
+            @endif
             <div class="flex items-center justify-end gap-2">
                 <button type="button" onclick="document.getElementById('cancelShowOrderModal').classList.add('hidden'); document.getElementById('cancelShowOrderModal').classList.remove('flex');" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Đóng</button>
                 <button type="submit" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition">Xác Nhận Hủy Đơn</button>

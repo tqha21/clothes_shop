@@ -103,6 +103,19 @@
                             {{ $order->payment_method }}
                         @endif
                     </p>
+                    <p class="text-xs ml-11 mt-1">
+                        @if($order->payment_status === 'paid')
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-700">✓ Đã thanh toán</span>
+                        @elseif($order->payment_status === 'pending_verify')
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full font-bold bg-blue-100 text-blue-700">⏳ Khách báo đã CK — Chờ xác nhận tiền về</span>
+                        @elseif($order->payment_status === 'refund_pending')
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700">⏳ Chờ hoàn tiền</span>
+                        @elseif($order->payment_status === 'refunded')
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full font-bold bg-purple-100 text-purple-700">✓ Đã hoàn tiền</span>
+                        @else
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full font-bold bg-gray-200 text-gray-700">Chưa thanh toán</span>
+                        @endif
+                    </p>
                 </div>
 
                                 <!-- Shipping Info (Shopee Style) -->
@@ -176,6 +189,49 @@
                     Lưu Thay Đổi
                 </button>
             </form>
+
+            @if($order->status !== 'cancelled' && in_array($order->payment_status, ['unpaid', 'pending', 'pending_verify'], true))
+            <div class="mt-6 p-4 rounded-xl {{ $order->payment_status === 'pending_verify' ? 'bg-blue-500/20 border border-blue-400/50' : 'bg-gray-700/60 border border-gray-600' }} relative z-10">
+                <p class="text-xs font-bold {{ $order->payment_status === 'pending_verify' ? 'text-blue-200' : 'text-gray-300' }} uppercase tracking-wide mb-1">
+                    {{ $order->payment_status === 'pending_verify' ? '💳 Khách báo đã chuyển khoản' : '💳 Xác nhận thu tiền đơn hàng' }}
+                </p>
+                <p class="text-sm font-black text-white mb-2">{{ number_format($order->total) }}đ ({{ $order->payment_method }})</p>
+                <form action="{{ route('admin.orders.confirm-payment', $order) }}" method="POST">
+                    @csrf
+                    <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs transition shadow-sm">
+                        ✓ Xác Nhận Đã Nhận Tiền Về Tài Khoản
+                    </button>
+                </form>
+            </div>
+            @endif
+
+            @php
+                $pendingRefund = $order->payments->where('type', 'refund')->where('status', 'pending')->sortByDesc('id')->first();
+                $successRefund = $order->payments->where('type', 'refund')->where('status', 'success')->sortByDesc('id')->first();
+            @endphp
+
+            @if($pendingRefund)
+            <div class="mt-6 p-4 rounded-xl bg-amber-500/15 border border-amber-400/40 relative z-10">
+                <p class="text-xs font-bold text-amber-300 uppercase tracking-wide mb-1">⏳ Yêu cầu hoàn tiền cho khách</p>
+                <p class="text-sm font-black text-white mb-1">{{ number_format($pendingRefund->amount) }}đ</p>
+                <p class="text-xs text-amber-100 mb-3">{{ $pendingRefund->note }}</p>
+                <form action="{{ route('admin.orders.confirm-refund', $order) }}" method="POST" class="space-y-2.5">
+                    @csrf
+                    <input type="text" name="reference" maxlength="100" placeholder="Mã giao dịch chuyển khoản (nếu có)" class="w-full bg-gray-900/60 border border-amber-400/40 rounded-lg px-3 py-2 text-xs text-white placeholder-gray-400 focus:outline-none focus:border-amber-300">
+                    <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs transition shadow-sm">
+                        ✓ Xác Nhận Đã Hoàn Tiền Cho Khách
+                    </button>
+                </form>
+            </div>
+            @elseif($order->payment_status === 'refunded' && $successRefund)
+            <div class="mt-6 p-4 rounded-xl bg-emerald-500/15 border border-emerald-400/40 relative z-10">
+                <p class="text-xs font-bold text-emerald-300 uppercase tracking-wide mb-1">✓ Đã hoàn tiền cho khách</p>
+                <p class="text-sm font-black text-white">{{ number_format($successRefund->amount) }}đ</p>
+                @if($successRefund->reference)
+                <p class="text-[11px] text-emerald-200 mt-0.5">Mã GD: {{ $successRefund->reference }}</p>
+                @endif
+            </div>
+            @endif
 
             <!-- Order Timeline (Simplified) -->
             <div class="mt-8 pt-6 border-t border-gray-700 relative z-10">

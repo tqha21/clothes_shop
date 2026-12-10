@@ -21,3 +21,6 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 
 // SePay Webhook nhận biến động số dư tự động (VietQR Techcombank)
 Route::post('/webhooks/sepay', [PaymentWebhookController::class, 'sepayWebhook'])->name('api.webhooks.sepay');
+
+// VNPAY IPN URL (Server-to-server callback chuẩn VNPAY v2.1.0)
+Route::match(['get', 'post'], '/vnpay-ipn', [\App\Http\Controllers\CheckoutController::class, 'vnpayIpn'])->name('api.vnpay.ipn');

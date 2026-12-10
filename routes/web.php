@@ -63,6 +63,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/thanh-toan/vnpay-return', [CheckoutController::class, 'vnpayReturn'])->name('checkout.vnpay.return');
     Route::get('/dat-hang-thanh-cong/{order}', [CheckoutController::class, 'success'])->name('checkout.success');
     Route::get('/thanh-toan/kiem-tra-trang-thai/{order}', [\App\Http\Controllers\PaymentWebhookController::class, 'checkStatus'])->name('checkout.payment-status');
+    Route::post('/thanh-toan/bao-da-chuyen-khoan/{order}', [\App\Http\Controllers\PaymentWebhookController::class, 'markTransferred'])->name('checkout.mark-transferred');
     Route::get('/tai-khoan/don-hang', [CustomerOrderController::class, 'index'])->name('customer.orders.index');
     Route::get('/tai-khoan/don-hang/{order}', [CustomerOrderController::class, 'show'])->name('customer.orders.show');
     Route::post('/tai-khoan/don-hang/{order}/huy', [CustomerOrderController::class, 'cancel'])->name('customer.orders.cancel');
@@ -126,6 +127,7 @@ Route::middleware(['auth'])->prefix('staff/shifts')->name('staff.shifts.')->grou
 
 // ==========================================
 // Admin Routes (Protected by auth and admin middleware)
+// phân quyền quản trị
 // ==========================================
 Route::prefix('admin')->middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
@@ -144,6 +146,8 @@ Route::prefix('admin')->middleware(['auth', 'admin'])->name('admin.')->group(fun
     // Order Management
     Route::get('orders/export', [AdminOrderController::class, 'exportCsv'])->name('orders.export');
     Route::get('orders/{order}/print', [AdminOrderController::class, 'print'])->name('orders.print');
+    Route::post('orders/{order}/confirm-payment', [AdminOrderController::class, 'confirmPayment'])->name('orders.confirm-payment');
+    Route::post('orders/{order}/confirm-refund', [AdminOrderController::class, 'confirmRefund'])->name('orders.confirm-refund');
     Route::resource('orders', AdminOrderController::class)->only(['index', 'show', 'update']);
 
     // Employee Management

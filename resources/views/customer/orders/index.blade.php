@@ -150,6 +150,15 @@
                             <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-200">
                                 Đã hủy
                             </span>
+                            @if($order->payment_status === 'refund_pending')
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                    ⏳ Chờ hoàn tiền
+                                </span>
+                            @elseif($order->payment_status === 'refunded')
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    ✓ Đã hoàn tiền
+                                </span>
+                            @endif
                         @endif
                     </div>
                 </div>
@@ -193,7 +202,7 @@
                         @if($order->status === 'pending')
                         <!-- Nút hủy đơn hàng -->
                         <button type="button"
-                                onclick="openCancelModal({{ $order->id }}, '#HTD-{{ str_pad($order->id, 6, '0', STR_PAD_LEFT) }}')"
+                                onclick="openCancelModal({{ $order->id }}, '#HTD-{{ str_pad($order->id, 6, '0', STR_PAD_LEFT) }}', {{ $order->payment_status === 'paid' ? 'true' : 'false' }}, '{{ number_format($order->total) }}đ')"
                                 class="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl border border-red-200 transition flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                             Hủy Đơn Hàng
@@ -269,6 +278,15 @@
                 </label>
             </div>
             <input type="text" id="cancelReasonInput" name="cancel_reason" value="Muốn thay đổi địa chỉ / số điện thoại nhận hàng" maxlength="255" placeholder="Nhập lý do hủy đơn..." class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:border-red-500 mb-4">
+
+            <div id="cancelRefundBankBox" class="hidden mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2.5">
+                <p class="text-xs font-bold text-amber-900">💰 Thông tin nhận hoàn tiền (<span id="cancelRefundAmount"></span>)</p>
+                <p class="text-[11px] text-amber-700">Đơn hàng này đã thanh toán. Vui lòng nhập tài khoản ngân hàng để shop hoàn tiền lại cho bạn:</p>
+                <input type="text" id="refundBankName" name="refund_bank_name" maxlength="100" placeholder="Tên ngân hàng (VD: Techcombank, Vietcombank, MB...)" class="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 bg-white focus:outline-none focus:border-red-500">
+                <input type="text" id="refundAccountNumber" name="refund_account_number" maxlength="50" placeholder="Số tài khoản nhận tiền" class="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 bg-white focus:outline-none focus:border-red-500">
+                <input type="text" id="refundAccountName" name="refund_account_name" maxlength="100" placeholder="Tên chủ tài khoản (viết hoa không dấu)" class="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 bg-white focus:outline-none focus:border-red-500 uppercase">
+            </div>
+
             <div class="flex items-center justify-end gap-2">
                 <button type="button" onclick="closeCancelModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Đóng</button>
                 <button type="submit" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition">Xác Nhận Hủy Đơn</button>
@@ -278,11 +296,30 @@
 </div>
 
 <script>
-function openCancelModal(orderId, orderCode) {
+function openCancelModal(orderId, orderCode, isPaid = false, totalText = '') {
     const modal = document.getElementById('cancelOrderModal');
     const form = document.getElementById('cancelOrderForm');
+    const refundBox = document.getElementById('cancelRefundBankBox');
+    const bankInput = document.getElementById('refundBankName');
+    const accInput = document.getElementById('refundAccountNumber');
+    const ownerInput = document.getElementById('refundAccountName');
+
     document.getElementById('cancelModalOrderCode').textContent = orderCode;
     form.action = '/tai-khoan/don-hang/' + orderId + '/huy';
+
+    if (isPaid) {
+        document.getElementById('cancelRefundAmount').textContent = totalText;
+        refundBox.classList.remove('hidden');
+        bankInput.required = true;
+        accInput.required = true;
+        ownerInput.required = true;
+    } else {
+        refundBox.classList.add('hidden');
+        bankInput.required = false;
+        accInput.required = false;
+        ownerInput.required = false;
+    }
+
     modal.classList.remove('hidden');
     modal.classList.add('flex');
 }

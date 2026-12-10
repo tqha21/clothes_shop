@@ -6,9 +6,11 @@ use App\Exceptions\BusinessException;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Services\OrderService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class OrderController extends Controller
 {
@@ -104,6 +106,79 @@ class OrderController extends Controller
 
             return redirect()->route('admin.orders.show', $order)
                 ->with('success', 'Trạng thái đơn hàng đã được cập nhật thành công!');
+        } catch (BusinessException $e) {
+            return redirect()->route('admin.orders.show', $order)->with('error', $e->getMessage());
+        } catch (\Exception $e) {
+            report($e);
+            return redirect()->route('admin.orders.show', $order)->with('error', 'Có lỗi xảy ra: ' . $e->getMessage());
+        }
+    }
+
+    public function confirmPayment(Order $order)
+    {
+        if ($order->status === 'cancelled') {
+            return redirect()->route('admin.orders.show', $order)
+                ->with('error', 'Không thể xác nhận thanh toán cho đơn hàng đã hủy.');
+        }
+
+        if ($order->payment_status === 'paid') {
+            return redirect()->route('admin.orders.show', $order)
+                ->with('success', 'Đơn hàng này đã được xác nhận thanh toán trước đó.');
+        }
+
+        DB::transaction(function () use ($order) {
+            $order->update(['payment_status' => 'paid']);
+
+            $pendingPayment = Payment::where('order_id', $order->id)
+                ->where('type', 'payment')
+                ->where('status', 'pending')
+                ->latest('id')
+                ->first();
+
+            if ($pendingPayment) {
+                $pendingPayment->update([
+                    'status' => 'success',
+                    'paid_at' => now(),
+                    'processed_by' => Auth::id(),
+                    'note' => 'Admin xác nhận đã nhận tiền về tài khoản',
+                ]);
+            } else {
+                Payment::create([
+                    'order_id' => $order->id,
+                    'store_id' => $order->store_id,
+                    'type' => 'payment',
+                    'method' => strtolower($order->payment_method ?: 'bank'),
+                    'amount' => $order->total,
+                    'status' => 'success',
+                    'paid_at' => now(),
+                    'processed_by' => Auth::id(),
+                    'note' => 'Admin xác nhận đã nhận tiền về tài khoản',
+                ]);
+            }
+
+            ActivityLog::create([
+                'description' => 'Admin xác nhận đã nhận đủ tiền thanh toán (' . number_format($order->total) . 'đ).',
+                'causer_id' => Auth::id(),
+                'subject_type' => Order::class,
+                'subject_id' => $order->id,
+            ]);
+        });
+
+        return redirect()->route('admin.orders.show', $order)
+            ->with('success', 'Đã xác nhận tiền về tài khoản thành công!');
+    }
+
+    public function confirmRefund(Request $request, Order $order)
+    {
+        $request->validate([
+            'reference' => 'nullable|string|max:100',
+        ]);
+
+        try {
+            $this->orderService->confirmRefund($order, Auth::user(), trim((string) $request->input('reference')) ?: null);
+
+            return redirect()->route('admin.orders.show', $order)
+                ->with('success', 'Đã xác nhận hoàn tiền thành công cho đơn hàng!');
         } catch (BusinessException $e) {
             return redirect()->route('admin.orders.show', $order)->with('error', $e->getMessage());
         } catch (\Exception $e) {

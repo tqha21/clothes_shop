@@ -344,12 +344,15 @@
                                     <div class="relative group">
                                         @php
                                             $initShipFee = ($subtotal >= 500000) ? 0 : 25000;
+                                            $voucherDiscount = min($total, (float) session('discount', 0));
+                                            $payableSubtotal = max(0, $total - $voucherDiscount);
+                                            $initGrandTotal = $payableSubtotal + $initShipFee;
                                             $bankCode = config('sepay.bank_code', 'TCB');
                                             $bankName = config('sepay.bank_name', 'Techcombank (TCB)');
                                             $bankAcc = config('sepay.account_number', '202108059999');
                                             $bankOwner = config('sepay.account_name', 'TA QUANG HA');
                                         @endphp
-                                        <img id="vietqr-preview-img" src="https://img.vietqr.io/image/{{ $bankCode }}-{{ $bankAcc }}-compact2.png?amount={{ $total + $initShipFee }}&addInfo=Thanh toan don hang&accountName={{ urlencode($bankOwner) }}" 
+                                        <img id="vietqr-preview-img" src="https://img.vietqr.io/image/{{ $bankCode }}-{{ $bankAcc }}-compact2.png?amount={{ $initGrandTotal }}&addInfo=Thanh toan don hang&accountName={{ urlencode($bankOwner) }}" 
                                              alt="Mã VietQR Techcombank" 
                                              class="w-44 h-44 object-contain rounded-xl border border-slate-200 p-1 bg-white shadow-sm">
                                         <div class="text-center mt-1 text-[11px] text-slate-400">Quét bằng App Ngân Hàng</div>
@@ -374,8 +377,8 @@
                                         <div class="flex items-center justify-between pb-2 border-b border-slate-100">
                                             <span class="text-slate-400">Số tiền:</span>
                                             <div class="flex items-center gap-2">
-                                                <strong id="bank-transfer-amount" class="text-sm text-indigo-600 font-bold">{{ number_format($total + $initShipFee) }}đ</strong>
-                                                <button type="button" onclick="copyText('{{ $total }}', 'Số tiền')" class="text-indigo-600 hover:text-indigo-800 text-[11px] font-semibold underline">Sao chép</button>
+                                                <strong id="bank-transfer-amount" class="text-sm text-indigo-600 font-bold">{{ number_format($initGrandTotal) }}đ</strong>
+                                                <button type="button" onclick="copyText('{{ $initGrandTotal }}', 'Số tiền')" class="text-indigo-600 hover:text-indigo-800 text-[11px] font-semibold underline">Sao chép</button>
                                             </div>
                                         </div>
                                         <div class="p-2 bg-amber-50 rounded-lg border border-amber-200/60 text-[11.5px] text-amber-800">
@@ -640,7 +643,7 @@
                                 <span class="text-[11px] text-slate-400 font-normal">(Đã bao gồm VAT & phí giao)</span>
                             </div>
                             <span class="text-xl sm:text-2xl font-black text-red-600 tracking-tight" id="final-total-display">
-                                {{ number_format($total + $stdFee) }}đ
+                                {{ number_format($payableSubtotal + $stdFee) }}đ
                             </span>
                         </div>
                     </div>
@@ -819,7 +822,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Xử lý chọn hình thức vận chuyển Shopee
     let currentShippingFee = {{ ($subtotal >= 500000) ? 0 : 25000 }};
-    const baseTotalAmount = {{ $total }};
+    const baseTotalAmount = {{ $payableSubtotal }};
 
     function selectShipping(method, fee) {
         currentShippingFee = fee;

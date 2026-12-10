@@ -35,9 +35,9 @@ class OrderService
      * Hủy đơn: hoàn kho đúng 1 lần (BR-05), giảm sold_count, xử lý thanh toán.
      * An toàn khi gọi nhiều lần / đồng thời (khóa dòng đơn hàng).
      */
-    public function cancel(Order $order, ?User $actor, string $reason = 'Hủy đơn'): Order
+    public function cancel(Order $order, ?User $actor, string $reason = 'Hủy đơn', array $refundInfo = []): Order
     {
-        return DB::transaction(function () use ($order, $actor, $reason) {
+        return DB::transaction(function () use ($order, $actor, $reason, $refundInfo) {
             /** @var Order $locked */
             $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
 
@@ -72,19 +72,40 @@ class OrderService
 
             $paymentStatus = $locked->payment_status === 'pending' ? 'failed' : $locked->payment_status;
             if ($outstanding > 0) {
-                Payment::create([
-                    'order_id' => $locked->id,
-                    'store_id' => $locked->store_id,
-                    'type' => 'refund',
-                    'method' => strtolower($locked->payment_method ?: 'cash'),
-                    'amount' => $outstanding,
-                    'status' => 'success',
-                    'note' => 'Hoàn tiền do hủy đơn: ' . $reason,
-                    'processed_by' => $actor?->id,
-                    'paid_at' => now(),
-                ]);
-                $locked->refunded_amount = (float) $locked->refunded_amount + $outstanding;
-                $paymentStatus = 'refunded';
+                $hasBankRefundRequest = !empty($refundInfo['bank_name']) && !empty($refundInfo['account_number']);
+                if ($hasBankRefundRequest) {
+                    $bankNote = sprintf(
+                        'Chờ hoàn tiền về %s | STK: %s | Chủ TK: %s (%s)',
+                        $refundInfo['bank_name'],
+                        $refundInfo['account_number'],
+                        $refundInfo['account_name'] ?? '',
+                        $reason
+                    );
+                    Payment::create([
+                        'order_id' => $locked->id,
+                        'store_id' => $locked->store_id,
+                        'type' => 'refund',
+                        'method' => strtolower($locked->payment_method ?: 'bank'),
+                        'amount' => $outstanding,
+                        'status' => 'pending',
+                        'note' => $bankNote,
+                    ]);
+                    $paymentStatus = 'refund_pending';
+                } else {
+                    Payment::create([
+                        'order_id' => $locked->id,
+                        'store_id' => $locked->store_id,
+                        'type' => 'refund',
+                        'method' => strtolower($locked->payment_method ?: 'cash'),
+                        'amount' => $outstanding,
+                        'status' => 'success',
+                        'note' => 'Hoàn tiền do hủy đơn: ' . $reason,
+                        'processed_by' => $actor?->id,
+                        'paid_at' => now(),
+                    ]);
+                    $locked->refunded_amount = (float) $locked->refunded_amount + $outstanding;
+                    $paymentStatus = 'refunded';
+                }
             }
 
             $locked->forceFill([
@@ -94,6 +115,43 @@ class OrderService
             ])->save();
 
             $this->log($locked, $actor, 'Hủy đơn hàng: ' . $reason);
+
+            return $locked;
+        });
+    }
+
+    /**
+     * Admin xác nhận đã chuyển khoản hoàn tiền cho đơn hàng đang chờ hoàn tiền (refund_pending).
+     */
+    public function confirmRefund(Order $order, User $actor, ?string $reference = null): Order
+    {
+        return DB::transaction(function () use ($order, $actor, $reference) {
+            /** @var Order $locked */
+            $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            $pendingRefund = Payment::where('order_id', $locked->id)
+                ->where('type', 'refund')
+                ->where('status', 'pending')
+                ->latest('id')
+                ->first();
+
+            if (!$pendingRefund) {
+                throw new BusinessException('Đơn hàng này không có yêu cầu hoàn tiền nào đang chờ xử lý.');
+            }
+
+            $pendingRefund->update([
+                'status' => 'success',
+                'processed_by' => $actor->id,
+                'paid_at' => now(),
+                'reference' => $reference ?: ('REFUND-' . $locked->id . '-' . time()),
+            ]);
+
+            $locked->forceFill([
+                'refunded_amount' => (float) $locked->refunded_amount + (float) $pendingRefund->amount,
+                'payment_status' => 'refunded',
+            ])->save();
+
+            $this->log($locked, $actor, 'Đã hoàn tiền ' . number_format($pendingRefund->amount) . 'đ cho khách hàng' . ($reference ? ' (Mã GD: ' . $reference . ')' : ''));
 
             return $locked;
         });

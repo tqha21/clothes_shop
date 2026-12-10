@@ -172,9 +172,9 @@ class CheckoutController extends Controller
         }
 
         $trackingCode = 'SPX-VN' . date('ymd') . rand(100000, 999999);
-        $discount = session()->get('discount', 0);
+        $discount = min($total, (float) session()->get('discount', 0));
         $couponId = session()->get('coupon_id');
-        $finalTotal = max(0, $total - $discount + $shippingFee);
+        $finalTotal = max(0, $total - $discount) + $shippingFee;
 
         // Build full address
         $fullAddress = $request->customer_address;
@@ -288,13 +288,19 @@ class CheckoutController extends Controller
         $vnp_TmnCode = config('vnpay.tmn_code');
         $vnp_HashSecret = config('vnpay.hash_secret');
         $vnp_Url = config('vnpay.url');
-        $vnp_ReturnUrl = config('vnpay.return_url');
+        $configuredReturnUrl = (string) config('vnpay.return_url');
+        $vnp_ReturnUrl = ($configuredReturnUrl === '' || str_contains($configuredReturnUrl, 'localhost') || str_contains($configuredReturnUrl, '127.0.0.1'))
+            ? route('checkout.vnpay.return')
+            : $configuredReturnUrl;
 
         $vnp_TxnRef = $order->id . '_' . time();
         $vnp_OrderInfo = 'Thanh toan don hang #' . $order->id;
-        $vnp_Amount = $order->total * 100;
+        $vnp_Amount = (int) round($order->total * 100);
         $vnp_Locale = 'vn';
         $vnp_IpAddr = request()->ip();
+        if (!$vnp_IpAddr || $vnp_IpAddr === '::1') {
+            $vnp_IpAddr = '127.0.0.1';
+        }
 
         $inputData = [
             "vnp_Version" => "2.1.0",
@@ -368,9 +374,9 @@ class CheckoutController extends Controller
         $order = $orderId ? Order::find($orderId) : null;
         $vnp_ResponseCode = $request->vnp_ResponseCode ?? '';
 
-        if ($secureHash === $vnp_SecureHash) {
+        if (hash_equals($secureHash, $vnp_SecureHash)) {
             if ($vnp_ResponseCode == '00') {
-                if ($order) {
+                if ($order && $order->payment_status !== 'paid') {
                     $order->update(['payment_status' => 'paid']);
                     Payment::where('order_id', $order->id)->where('status', 'pending')->update([
                         'status' => 'success',
@@ -393,7 +399,7 @@ class CheckoutController extends Controller
                 ]);
             } else {
                 // Hủy đơn và hoàn kho an toàn qua OrderService
-                if ($order && $order->status === 'pending') {
+                if ($order && $order->status === 'pending' && $order->payment_status !== 'paid') {
                     $this->orderService->cancel($order, null, 'Thanh toán VNPAY không thành công');
                 }
 
@@ -418,6 +424,68 @@ class CheckoutController extends Controller
                 'vnp_ResponseCode' => 'INVALID_HASH',
             ]);
         }
+    }
+
+    /**
+     * VNPAY IPN URL (Server-to-server callback chuẩn VNPAY v2.1.0)
+     */
+    public function vnpayIpn(Request $request)
+    {
+        $vnp_HashSecret = config('vnpay.hash_secret');
+        $inputData = [];
+
+        foreach ($request->all() as $key => $value) {
+            if (substr($key, 0, 4) === 'vnp_') {
+                $inputData[$key] = $value;
+            }
+        }
+
+        $vnp_SecureHash = (string) ($inputData['vnp_SecureHash'] ?? '');
+        unset($inputData['vnp_SecureHash'], $inputData['vnp_SecureHashType']);
+        ksort($inputData);
+
+        $hashData = '';
+        $i = 0;
+        foreach ($inputData as $key => $value) {
+            $hashData .= ($i === 1 ? '&' : '') . urlencode($key) . '=' . urlencode($value);
+            $i = 1;
+        }
+
+        $secureHash = hash_hmac('sha512', $hashData, $vnp_HashSecret);
+        if (!hash_equals($secureHash, $vnp_SecureHash)) {
+            return response()->json(['RspCode' => '97', 'Message' => 'Invalid signature']);
+        }
+
+        $txnRef = (string) ($inputData['vnp_TxnRef'] ?? '');
+        $orderId = explode('_', $txnRef)[0] ?? null;
+        $order = $orderId ? Order::find($orderId) : null;
+
+        if (!$order) {
+            return response()->json(['RspCode' => '01', 'Message' => 'Order not found']);
+        }
+
+        $vnpAmount = ((float) ($inputData['vnp_Amount'] ?? 0)) / 100;
+        if ((int) round($vnpAmount) !== (int) round($order->total)) {
+            return response()->json(['RspCode' => '04', 'Message' => 'Invalid amount']);
+        }
+
+        if ($order->payment_status === 'paid') {
+            return response()->json(['RspCode' => '02', 'Message' => 'Order already confirmed']);
+        }
+
+        $responseCode = (string) ($inputData['vnp_ResponseCode'] ?? '');
+        if ($responseCode === '00') {
+            $order->update(['payment_status' => 'paid']);
+            Payment::where('order_id', $order->id)->where('status', 'pending')->update([
+                'status' => 'success',
+                'paid_at' => now(),
+                'reference' => (string) ($inputData['vnp_TransactionNo'] ?? ''),
+            ]);
+        } elseif ($order->status === 'pending') {
+            $this->orderService->cancel($order, null, 'Thanh toán VNPAY IPN thất bại (' . $responseCode . ')');
+        }
+
+        return response()->json(['RspCode' => '00', 'Message' => 'Confirm Success']);
     }
 
     public function success(Order $order)

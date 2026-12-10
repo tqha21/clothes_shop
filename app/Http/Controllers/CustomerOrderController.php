@@ -23,7 +23,7 @@ class CustomerOrderController extends Controller
         $userId = Auth::id();
         $status = $request->query('status', 'all');
 
-        $query = Order::with(['items.product'])
+        $query = Order::with(['items.product', 'payments'])
             ->where('user_id', $userId)
             ->latest();
 
@@ -54,7 +54,7 @@ class CustomerOrderController extends Controller
             abort(403, 'Bạn không có quyền xem đơn hàng này.');
         }
 
-        $order->load(['items.product']);
+        $order->load(['items.product', 'payments']);
 
         return view('customer.orders.show', compact('order'));
     }
@@ -86,8 +86,21 @@ class CustomerOrderController extends Controller
             return back()->with('error', 'Chỉ có thể hủy đơn hàng khi đơn đang ở trạng thái "Chờ đóng gói".');
         }
 
-        $validated = $request->validate([
+        $rules = [
             'cancel_reason' => 'nullable|string|max:255',
+        ];
+
+        $isPaid = ($order->payment_status === 'paid');
+        if ($isPaid) {
+            $rules['refund_bank_name'] = 'required|string|max:100';
+            $rules['refund_account_number'] = 'required|string|max:50';
+            $rules['refund_account_name'] = 'required|string|max:100';
+        }
+
+        $validated = $request->validate($rules, [
+            'refund_bank_name.required' => 'Vui lòng nhập tên ngân hàng nhận hoàn tiền.',
+            'refund_account_number.required' => 'Vui lòng nhập số tài khoản nhận hoàn tiền.',
+            'refund_account_name.required' => 'Vui lòng nhập tên chủ tài khoản nhận hoàn tiền.',
         ]);
 
         $reason = trim((string) ($validated['cancel_reason'] ?? ''));
@@ -95,10 +108,24 @@ class CustomerOrderController extends Controller
             $reason = 'Khách hàng tự hủy đơn';
         }
 
-        try {
-            $this->orderService->cancel($order, Auth::user(), 'Khách hàng hủy: ' . $reason);
+        $refundInfo = [];
+        if ($isPaid) {
+            $refundInfo = [
+                'bank_name' => trim((string) $validated['refund_bank_name']),
+                'account_number' => trim((string) $validated['refund_account_number']),
+                'account_name' => strtoupper(trim((string) $validated['refund_account_name'])),
+            ];
+        }
 
-            return back()->with('success', 'Đã hủy đơn hàng #HTD-' . str_pad((string) $order->id, 6, '0', STR_PAD_LEFT) . ' thành công và hoàn lại tồn kho.');
+        try {
+            $updated = $this->orderService->cancel($order, Auth::user(), 'Khách hàng hủy: ' . $reason, $refundInfo);
+            $orderCode = '#HTD-' . str_pad((string) $order->id, 6, '0', STR_PAD_LEFT);
+
+            if ($updated->payment_status === 'refund_pending') {
+                return back()->with('success', "Đã hủy đơn hàng {$orderCode} thành công, hoàn lại tồn kho và ghi nhận yêu cầu hoàn tiền " . number_format($order->total) . "đ về {$refundInfo['bank_name']} - STK {$refundInfo['account_number']}.");
+            }
+
+            return back()->with('success', "Đã hủy đơn hàng {$orderCode} thành công và hoàn lại tồn kho.");
         } catch (BusinessException $e) {
             return back()->with('error', $e->getMessage());
         } catch (\Throwable $e) {
